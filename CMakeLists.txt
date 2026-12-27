@@ -21,7 +21,7 @@ juce_add_plugin(S1StereoImager
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE)
-
+juce_generate_juce_header(S1StereoImager)
 target_sources(S1StereoImager PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
@@ -30,7 +30,7 @@ target_sources(S1StereoImager PRIVATE
 
 target_compile_features(S1StereoImager PRIVATE cxx_std_17)
 target_compile_definitions(S1StereoImager PUBLIC
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN再PLACEHOLDER=0)
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(S1StereoImager PRIVATE
     juce::juce_audio_utils
     juce::juce_dsp
