@@ -6,7 +6,7 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
     setSize(650, 390);
     title.setText("S1  STEREO IMAGER", juce::dontSendNotification);
     title.setJustificationType(juce::Justification::centred);
-    title.setFont(juce::Font(juce::FontOptions(25.0f, juce::Font::bold)));
+       title.setFont(juce::Font(25.0f, juce::Font::bold));
     title.setColour(juce::Label::textColourId, juce::Colour(0xffe7edf5));
     addAndMakeVisible(title);
 
