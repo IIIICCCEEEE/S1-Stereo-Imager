@@ -1,5 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
+#include <array>
+#include <atomic>
 
 class S1StereoImagerAudioProcessor : public juce::AudioProcessor
 {
@@ -27,6 +29,12 @@ public:
 
     juce::AudioProcessorValueTreeState parameters;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    static constexpr int scopeSize = 1024;
+    std::array<float, scopeSize> scopeL{};
+    std::array<float, scopeSize> scopeR{};
+    std::atomic<int> scopeWritePos { 0 };
+    std::atomic<float> correlation { 0.0f };
 
 private:
     juce::dsp::LinkwitzRileyFilter<float> lowPassL, lowPassR;
