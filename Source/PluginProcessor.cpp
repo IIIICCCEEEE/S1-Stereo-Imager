@@ -8,11 +8,10 @@ S1StereoImagerAudioProcessor::S1StereoImagerAudioProcessor()
 
 juce::AudioProcessorValueTreeState::ParameterLayout S1StereoImagerAudioProcessor::createParameterLayout()
 {
-    using P = juce::AudioProcessorValueTreeState;
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
     p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Gain", -24.0f, 12.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("width", "Width", 0.0f, 2.0f, 1.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("rotation", "Rotation", -180.0f, 180.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("width", "Width", 0.0f, 3.0f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("rotation", "Rotation", -45.0f, 45.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("asymmetry", "Asymmetry", -1.0f, 1.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("bass", "Bass Trim", -12.0f, 12.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("shuffle", "Shuffle", 0.0f, 2.0f, 1.0f));
@@ -44,17 +43,37 @@ void S1StereoImagerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     const float freq = parameters.getRawParameterValue("freq")->load();
     lowPassL.setCutoffFrequency(freq); lowPassR.setCutoffFrequency(freq);
 
+    const bool inMS = inputModeMS.load(std::memory_order_relaxed);
+    const bool mtrMS = meterModeMS.load(std::memory_order_relaxed);
+    const float polL = invertL.load(std::memory_order_relaxed) ? -1.0f : 1.0f;
+    const float polR = invertR.load(std::memory_order_relaxed) ? -1.0f : 1.0f;
+    const bool doSwap = swapLR.load(std::memory_order_relaxed);
+
     auto* l = buffer.getWritePointer(0);
     auto* r = buffer.getWritePointer(1);
     const float c = std::cos(rotation), s = std::sin(rotation);
 
+    float peakA = 0.0f;
+    float peakB = 0.0f;
+
     for (int i = 0; i < n; ++i)
     {
-        const float inL = l[i], inR = r[i];
+        float inL = l[i] * polL;
+        float inR = r[i] * polR;
+        if (doSwap)
+            std::swap(inL, inR);
+
+        if (inMS)
+        {
+            const float decL = (inL + inR) * 0.7071f;
+            const float decR = (inL - inR) * 0.7071f;
+            inL = decL;
+            inR = decR;
+        }
+
         float mid = 0.5f * (inL + inR);
         float side = 0.5f * (inL - inR);
 
-        // Frequency-dependent low-band side adjustment ("shuffle" style control).
         const float lowL = lowPassL.processSample(0, inL);
         const float lowR = lowPassR.processSample(0, inR);
         const float lowMid = 0.5f * (lowL + lowR);
@@ -62,22 +81,24 @@ void S1StereoImagerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         const float highMid = mid - lowMid;
         const float highSide = side - lowSide;
 
-        const float lowSideAdjusted = lowSide * shuffle;
-        const float lowMidAdjusted = lowMid * bass;
-        mid = lowMidAdjusted + highMid;
-        side = lowSideAdjusted + highSide * width;
+        mid = lowMid * bass + highMid;
+        side = lowSide * shuffle + highSide * width;
 
         float outL = mid + side * (1.0f + asym);
         float outR = mid - side * (1.0f - asym);
 
-        // Stereo image rotation in the L/R plane.
         const float rotL = c * outL - s * outR;
         const float rotR = s * outL + c * outR;
-        l[i] = rotL * gain;
-        r[i] = rotR * gain;
+        const float outFinalL = rotL * gain;
+        const float outFinalR = rotR * gain;
+        l[i] = outFinalL;
+        r[i] = outFinalR;
 
-        const float outFinalL = l[i];
-        const float outFinalR = r[i];
+        const float ma = mtrMS ? std::abs(0.7071f * (outFinalL + outFinalR)) : std::abs(outFinalL);
+        const float mb = mtrMS ? std::abs(0.7071f * (outFinalL - outFinalR)) : std::abs(outFinalR);
+        peakA = std::max(peakA, ma);
+        peakB = std::max(peakB, mb);
+
         const int idx = scopeWritePos.load(std::memory_order_relaxed);
         scopeL[static_cast<size_t>(idx)] = outFinalL;
         scopeR[static_cast<size_t>(idx)] = outFinalR;
@@ -89,6 +110,13 @@ void S1StereoImagerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         const float prevCorr = correlation.load(std::memory_order_relaxed);
         correlation.store(prevCorr + corrAlpha * (instCorr - prevCorr), std::memory_order_relaxed);
     }
+
+    const float dbA = juce::jlimit(-60.0f, 6.0f, juce::Decibels::gainToDecibels(peakA, -60.0f));
+    const float dbB = juce::jlimit(-60.0f, 6.0f, juce::Decibels::gainToDecibels(peakB, -60.0f));
+    const float prevA = meterLeftDb.load(std::memory_order_relaxed);
+    const float prevB = meterRightDb.load(std::memory_order_relaxed);
+    meterLeftDb.store(dbA > prevA ? dbA : (prevA * 0.88f + dbA * 0.12f), std::memory_order_relaxed);
+    meterRightDb.store(dbB > prevB ? dbB : (prevB * 0.88f + dbB * 0.12f), std::memory_order_relaxed);
 }
 
 juce::AudioProcessorEditor* S1StereoImagerAudioProcessor::createEditor()
