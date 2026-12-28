@@ -33,8 +33,8 @@ void ClassicS1LookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int
         g.setColour(juce::Colour(0xff101113));
         g.fillRoundedRectangle(static_cast<float>(x), cy - 2.5f, static_cast<float>(width), 5.0f, 2.0f);
 
-        const float capW = 30.0f;
-        const float capH = 24.0f;
+        const float capW = 26.0f;
+        const float capH = 22.0f;
         const juce::Rectangle<float> cap(sliderPos - capW * 0.5f, cy - capH * 0.5f, capW, capH);
         juce::ColourGradient grad(juce::Colour(0xff6b6d70), cap.getX(), cap.getY(),
                                   juce::Colour(0xff6b6d70), cap.getRight(), cap.getY(), false);
@@ -75,31 +75,38 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
 {
     setLookAndFeel(&classicLAF);
 
-    auto initSlider = [this](juce::Slider& s, juce::Slider::SliderStyle st, const juce::String& id)
+    auto initSlider = [this](juce::Slider& s, juce::Slider::SliderStyle st,
+                             const juce::String& id, double defaultVal)
     {
         s.setSliderStyle(st);
         s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         addAndMakeVisible(s);
         attachments.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             processor.parameters, id, s));
+        s.setDoubleClickReturnValue(true, defaultVal);
     };
 
-    initSlider(gainSlider, juce::Slider::LinearVertical, "gain");
-    initSlider(widthSlider, juce::Slider::LinearVertical, "width");
-    initSlider(asymSlider, juce::Slider::LinearHorizontal, "asymmetry");
-    initSlider(rotSlider, juce::Slider::LinearHorizontal, "rotation");
+    initSlider(gainSlider, juce::Slider::LinearVertical, "gain", 0.0);
+    initSlider(widthSlider, juce::Slider::LinearVertical, "width", 1.0);
+    initSlider(asymSlider, juce::Slider::LinearHorizontal, "asymmetry", 0.0);
+    initSlider(rotSlider, juce::Slider::LinearHorizontal, "rotation", 0.0);
+    initSlider(bassSlider, juce::Slider::LinearHorizontal, "bass", 0.0);
+    initSlider(shuffleSlider, juce::Slider::LinearHorizontal, "shuffle", 1.0);
+    initSlider(freqSlider, juce::Slider::LinearHorizontal, "freq", 250.0);
 
     auto initReadout = [this](juce::Label& l)
     {
         l.setJustificationType(juce::Justification::centred);
-        l.setFont(juce::Font(11.5f));
+        l.setFont(juce::Font(11.0f));
         l.setColour(juce::Label::backgroundColourId, juce::Colour(0xffb8b9b6));
         l.setColour(juce::Label::textColourId, juce::Colour(0xff161716));
         l.setColour(juce::Label::outlineColourId, juce::Colour(0xff3e3f3d));
         addAndMakeVisible(l);
     };
 
-    for (auto* lbl : { &gainReadout, &widthReadout, &asymReadout, &rotReadout, &meterLReadout, &meterRReadout })
+    for (auto* lbl : { &gainReadout, &widthReadout, &asymReadout, &rotReadout,
+                       &bassReadout, &shuffleReadout, &freqReadout,
+                       &meterLReadout, &meterRReadout })
         initReadout(*lbl);
 
     for (auto* btn : { &inputModeBtn, &meterModeBtn, &invLBtn, &swapBtn, &invRBtn })
@@ -138,7 +145,7 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
     };
 
     updateReadouts();
-    setSize(696, 384);
+    setSize(696, 468);
     startTimerHz(30);
 }
 
@@ -153,11 +160,17 @@ void S1StereoImagerAudioProcessorEditor::updateReadouts()
     const float wVal = processor.parameters.getRawParameterValue("width")->load();
     const float aDeg = processor.parameters.getRawParameterValue("asymmetry")->load() * 90.0f;
     const float rDeg = processor.parameters.getRawParameterValue("rotation")->load();
+    const float bDb = processor.parameters.getRawParameterValue("bass")->load();
+    const float shVal = processor.parameters.getRawParameterValue("shuffle")->load();
+    const float fHz = processor.parameters.getRawParameterValue("freq")->load();
 
-    gainReadout.setText(juce::String(gDb, 1), juce::dontSendNotification);
+    gainReadout.setText((gDb > 0.05f ? "+" : "") + juce::String(gDb, 1), juce::dontSendNotification);
     widthReadout.setText(juce::String(wVal, 2), juce::dontSendNotification);
     asymReadout.setText(juce::String(juce::roundToInt(aDeg)), juce::dontSendNotification);
     rotReadout.setText(juce::String(rDeg, 1), juce::dontSendNotification);
+    bassReadout.setText((bDb > 0.05f ? "+" : "") + juce::String(bDb, 1) + " dB", juce::dontSendNotification);
+    shuffleReadout.setText(juce::String(shVal, 2), juce::dontSendNotification);
+    freqReadout.setText(juce::String(juce::roundToInt(fHz)) + " Hz", juce::dontSendNotification);
 
     const float mL = processor.meterLeftDb.load(std::memory_order_relaxed);
     const float mR = processor.meterRightDb.load(std::memory_order_relaxed);
@@ -174,47 +187,58 @@ void S1StereoImagerAudioProcessorEditor::timerCallback()
 void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
+    constexpr float mainSectionH = 382.0f;
+
     juce::ColourGradient panelGrad(juce::Colour(0xffcecfcc), 0.0f, 0.0f,
                                    juce::Colour(0xffb4b5b2), 0.0f, bounds.getHeight(), false);
     g.setGradientFill(panelGrad);
     g.fillRect(bounds);
 
-    // Вертикальные разделители трёх секций
+    // Вертикальные разделители трёх верхних секций
     for (float sx : { 145.0f, 549.0f })
     {
         g.setColour(juce::Colour(0xff232422));
-        g.fillRect(sx, 0.0f, 3.0f, bounds.getHeight());
+        g.fillRect(sx, 0.0f, 3.0f, mainSectionH);
         g.setColour(juce::Colour(0xffe2e3e0));
-        g.drawLine(sx + 3.5f, 0.0f, sx + 3.5f, bounds.getHeight(), 1.0f);
+        g.drawLine(sx + 3.5f, 0.0f, sx + 3.5f, mainSectionH, 1.0f);
     }
+
+    // Горизонтальный разделитель нижней полосы Shuffler
+    g.setColour(juce::Colour(0xff232422));
+    g.fillRect(0.0f, mainSectionH, bounds.getWidth(), 3.0f);
+    g.setColour(juce::Colour(0xffe2e3e0));
+    g.drawLine(0.0f, mainSectionH + 3.5f, bounds.getWidth(), mainSectionH + 3.5f, 1.0f);
 
     g.setColour(juce::Colour(0xff141514));
     g.drawRect(bounds, 1.5f);
 
-    // Подписи и шкалы левой секции (Gain / Width)
+    // Подписи и выровненные шкалы левой секции (Gain / Width)
     g.setColour(juce::Colour(0xff161716));
-    g.setFont(juce::Font(12.5f));
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
     g.drawText("Gain", 14, 14, 62, 18, juce::Justification::centred);
     g.drawText("Width", 74, 14, 62, 18, juce::Justification::centred);
 
-    g.setFont(juce::Font(10.5f));
-    g.drawText("0", 4, 42, 22, 14, juce::Justification::right);
-    g.drawText("-12", 2, 134, 24, 14, juce::Justification::right);
+    g.setFont(juce::Font(10.0f));
+    g.drawText("+12", 2, 42, 24, 14, juce::Justification::right);
+    g.drawText("0", 2, 104, 24, 14, juce::Justification::right);
+    g.drawText("-12", 2, 166, 24, 14, juce::Justification::right);
     g.drawText("-24", 2, 226, 24, 14, juce::Justification::right);
 
     g.drawText("3.0", 62, 42, 24, 14, juce::Justification::right);
+    g.drawText("1.0", 62, 166, 24, 14, juce::Justification::right);
     g.drawText("0.0", 62, 226, 24, 14, juce::Justification::right);
 
     for (int i = 0; i <= 24; ++i)
     {
-        const float ty = 48.0f + i * (186.0f / 24.0f);
-        const float len = (i % 6 == 0) ? 7.0f : 4.0f;
+        const float ty = 49.0f + i * (186.0f / 24.0f);
+        const float len = (i % 8 == 0) ? 7.0f : 4.0f;
         g.drawLine(34.0f - len, ty, 34.0f, ty, 1.0f);
         g.drawLine(94.0f - len, ty, 94.0f, ty, 1.0f);
     }
 
-    g.setFont(juce::Font(11.5f));
+    g.setFont(juce::Font(11.0f, juce::Font::bold));
     g.drawText("Input Mode", 28, 294, 90, 16, juce::Justification::centred);
+    g.setFont(juce::Font(10.5f));
     g.drawText("L - R", 6, 319, 34, 16, juce::Justification::centred);
     g.drawText("M - S", 104, 319, 36, 16, juce::Justification::centred);
 
@@ -238,7 +262,6 @@ void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
         g.drawEllipse(origin.x - r, origin.y - r, r * 2.0f, r * 2.0f, 1.0f);
     }
 
-    // Геометрическая фигура от текущих Width / Asymmetry / Rotation
     const float widthVal = processor.parameters.getRawParameterValue("width")->load();
     const float asymVal = processor.parameters.getRawParameterValue("asymmetry")->load();
     const float rotRad = processor.parameters.getRawParameterValue("rotation")->load()
@@ -259,7 +282,6 @@ void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
     g.strokePath(cone, juce::PathStrokeType(1.6f));
     g.drawLine(origin.x, origin.y, origin.x + std::sin(rotRad) * 165.0f, screen.getY() + 14.0f, 1.5f);
 
-    // Живая трасса гониометра поверх сетки
     const int writePos = processor.scopeWritePos.load(std::memory_order_relaxed);
     juce::Path trace;
     for (int i = 0; i < S1StereoImagerAudioProcessor::scopeSize; i += 2)
@@ -280,10 +302,9 @@ void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
     g.strokePath(trace, juce::PathStrokeType(1.2f));
     g.restoreState();
 
-    // Нижняя шкала дБ экрана
     const char* dbLabels[] = { "0", "-6", "-12", "-18", "-24", "-18", "-12", "-6", "0" };
     g.setColour(juce::Colour(0xffdbe2e8));
-    g.setFont(juce::Font(11.0f));
+    g.setFont(juce::Font(10.5f));
     for (int i = 0; i < 9; ++i)
     {
         const float lx = screen.getX() + 8.0f + i * ((screen.getWidth() - 16.0f) / 8.0f);
@@ -291,29 +312,29 @@ void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
                    32, 14, juce::Justification::centred);
     }
 
-    // Подписи и деления Asymmetry / Rotation
+    // Подписи и деления Asymmetry / Rotation (выровнены по центру хода 247..449)
     g.setColour(juce::Colour(0xff161716));
-    g.setFont(juce::Font(12.5f));
-    g.drawText("Asymmetry", 156, 266, 86, 20, juce::Justification::left);
-    g.drawText("Rotation", 156, 326, 86, 20, juce::Justification::left);
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
+    g.drawText("Asymmetry", 156, 263, 76, 20, juce::Justification::left);
+    g.drawText("Rotation", 156, 323, 76, 20, juce::Justification::left);
 
     for (int i = 0; i <= 24; ++i)
     {
-        const float tx = 248.0f + i * (202.0f / 24.0f);
+        const float tx = 247.0f + i * (202.0f / 24.0f);
         const float h = (i % 12 == 0) ? 8.0f : 4.5f;
         g.drawLine(tx, 286.0f, tx, 286.0f + h, 1.0f);
         g.drawLine(tx, 346.0f, tx, 346.0f + h, 1.0f);
     }
-    g.setFont(juce::Font(10.5f));
-    g.drawText("-90", 236, 295, 26, 14, juce::Justification::centred);
-    g.drawText("0", 336, 295, 26, 14, juce::Justification::centred);
-    g.drawText("90", 436, 295, 26, 14, juce::Justification::centred);
-    g.drawText("-45", 236, 355, 26, 14, juce::Justification::centred);
-    g.drawText("0", 336, 355, 26, 14, juce::Justification::centred);
-    g.drawText("45", 436, 355, 26, 14, juce::Justification::centred);
+    g.setFont(juce::Font(10.0f));
+    g.drawText("-90", 234, 295, 26, 14, juce::Justification::centred);
+    g.drawText("0", 335, 295, 26, 14, juce::Justification::centred);
+    g.drawText("+90", 436, 295, 26, 14, juce::Justification::centred);
+    g.drawText("-45", 234, 355, 26, 14, juce::Justification::centred);
+    g.drawText("0", 335, 355, 26, 14, juce::Justification::centred);
+    g.drawText("+45", 436, 355, 26, 14, juce::Justification::centred);
 
     // Правая секция: Output-индикаторы и Meter Mode
-    g.setFont(juce::Font(12.5f));
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
     g.drawText("Output", 560, 14, 126, 18, juce::Justification::centred);
 
     auto drawMeterBar = [&g](juce::Rectangle<float> bar, float db)
@@ -337,25 +358,33 @@ void S1StereoImagerAudioProcessorEditor::paint(juce::Graphics& g)
     drawMeterBar({ 648.0f, 44.0f, 18.0f, 202.0f }, processor.meterRightDb.load(std::memory_order_relaxed));
 
     const char* mLabels[] = { "0", "-6", "-12", "-18", "-24", "-30" };
-    g.setFont(juce::Font(10.5f));
+    g.setFont(juce::Font(10.0f));
     for (int i = 0; i < 6; ++i)
     {
         const float my = 46.0f + i * (194.0f / 5.0f);
         g.drawText(mLabels[i], 606, static_cast<int>(my) - 7, 32, 14, juce::Justification::centred);
     }
 
-    g.setFont(juce::Font(11.5f));
+    g.setFont(juce::Font(11.0f, juce::Font::bold));
     g.drawText("Meter Mode", 574, 294, 98, 16, juce::Justification::centred);
+    g.setFont(juce::Font(10.5f));
     g.drawText("L - R", 554, 319, 38, 16, juce::Justification::centred);
     g.drawText("M - S", 654, 319, 38, 16, juce::Justification::centred);
+
+    // Нижняя полоса Shuffler: Bass Trim, Shuffle, Shuffle Freq
+    const char* bottomTitles[] = { "Bass Trim", "Shuffle", "Shuffle Freq" };
+    const int colXs[] = { 18, 246, 474 };
+    g.setFont(juce::Font(11.5f, juce::Font::bold));
+    for (int i = 0; i < 3; ++i)
+        g.drawText(bottomTitles[i], colXs[i], 396, 120, 16, juce::Justification::left);
 }
 
 void S1StereoImagerAudioProcessorEditor::resized()
 {
     gainSlider.setBounds(28, 36, 36, 212);
     widthSlider.setBounds(88, 36, 36, 212);
-    gainReadout.setBounds(24, 260, 42, 20);
-    widthReadout.setBounds(84, 260, 42, 20);
+    gainReadout.setBounds(24, 260, 44, 20);
+    widthReadout.setBounds(84, 260, 44, 20);
 
     inputModeBtn.setBounds(44, 316, 56, 22);
     invLBtn.setBounds(26, 350, 22, 20);
@@ -364,12 +393,22 @@ void S1StereoImagerAudioProcessorEditor::resized()
 
     asymSlider.setBounds(234, 258, 228, 30);
     rotSlider.setBounds(234, 318, 228, 30);
-    asymReadout.setBounds(472, 264, 42, 20);
-    rotReadout.setBounds(472, 324, 42, 20);
+    asymReadout.setBounds(472, 264, 46, 20);
+    rotReadout.setBounds(472, 324, 46, 20);
 
     meterLReadout.setBounds(564, 260, 46, 20);
     meterRReadout.setBounds(634, 260, 46, 20);
     meterModeBtn.setBounds(594, 316, 56, 22);
+
+    bassSlider.setBounds(14, 418, 210, 28);
+    bassReadout.setBounds(152, 394, 68, 19);
+
+    shuffleSlider.setBounds(242, 418, 210, 28);
+    shuffleReadout.setBounds(380, 394, 68, 19);
+
+    freqSlider.setBounds(470, 418, 210, 28);
+    freqReadout.setBounds(608, 394, 68, 19);
 }
+
 
 
