@@ -1,13 +1,15 @@
 #pragma once
 #include "PluginProcessor.h"
 
-class S1StereoImagerAudioProcessorEditor : public juce::AudioProcessorEditor
+class S1StereoImagerAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                           private juce::Timer
 {
 public:
     explicit S1StereoImagerAudioProcessorEditor(S1StereoImagerAudioProcessor&);
     void paint(juce::Graphics&) override;
     void resized() override;
 private:
+    void timerCallback() override;
     using Slider = juce::Slider;
     S1StereoImagerAudioProcessor& processor;
     Slider gain, width, rotation, asymmetry, bass, shuffle, freq;
