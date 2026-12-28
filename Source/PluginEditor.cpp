@@ -372,3 +372,4 @@ void S1StereoImagerAudioProcessorEditor::resized()
     meterModeBtn.setBounds(594, 316, 56, 22);
 }
 
+
