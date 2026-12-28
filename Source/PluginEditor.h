@@ -29,7 +29,9 @@ private:
     S1StereoImagerAudioProcessor& processor;
 
     juce::Slider gainSlider, widthSlider, asymSlider, rotSlider;
+    juce::Slider bassSlider, shuffleSlider, freqSlider;
     juce::Label gainReadout, widthReadout, asymReadout, rotReadout;
+    juce::Label bassReadout, shuffleReadout, freqReadout;
     juce::Label meterLReadout, meterRReadout;
 
     juce::TextButton inputModeBtn { "L - R" };
