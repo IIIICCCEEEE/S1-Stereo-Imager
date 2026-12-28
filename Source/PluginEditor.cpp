@@ -3,7 +3,7 @@
 S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoImagerAudioProcessor& p)
 : AudioProcessorEditor(&p), processor(p)
 {
-    setSize(650, 390);
+   
     title.setText("S1  STEREO IMAGER", juce::dontSendNotification);
     title.setJustificationType(juce::Justification::centred);
        title.setFont(juce::Font(25.0f, juce::Font::bold));
@@ -16,7 +16,8 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
     setupSlider(asymmetry, "asymmetry", "ASYMMETRY");
     setupSlider(bass, "bass", "BASS TRIM");
     setupSlider(shuffle, "shuffle", "SHUFFLE");
-    setupSlider(freq, "freq", "FREQ");
+        setupSlider(freq, "freq", "FREQ");
+    setSize(650, 390);
 }
 void S1StereoImagerAudioProcessorEditor::setupSlider(Slider& s, const juce::String& id, const juce::String& caption)
 {
