@@ -36,7 +36,16 @@ public:
     std::atomic<int> scopeWritePos { 0 };
     std::atomic<float> correlation { 0.0f };
 
+    std::atomic<float> meterLeftDb { -60.0f };
+    std::atomic<float> meterRightDb { -60.0f };
+    std::atomic<bool> inputModeMS { false };
+    std::atomic<bool> meterModeMS { false };
+    std::atomic<bool> invertL { false };
+    std::atomic<bool> swapLR { false };
+    std::atomic<bool> invertR { false };
+
 private:
     juce::dsp::LinkwitzRileyFilter<float> lowPassL, lowPassR;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(S1StereoImagerAudioProcessor)
 };
+
