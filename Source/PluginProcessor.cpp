@@ -75,6 +75,19 @@ void S1StereoImagerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         const float rotR = s * outL + c * outR;
         l[i] = rotL * gain;
         r[i] = rotR * gain;
+
+        const float outFinalL = l[i];
+        const float outFinalR = r[i];
+        const int idx = scopeWritePos.load(std::memory_order_relaxed);
+        scopeL[static_cast<size_t>(idx)] = outFinalL;
+        scopeR[static_cast<size_t>(idx)] = outFinalR;
+        scopeWritePos.store((idx + 1) % scopeSize, std::memory_order_relaxed);
+
+        const float corrAlpha = 0.002f;
+        const float denom = std::sqrt((outFinalL * outFinalL + 1e-9f) * (outFinalR * outFinalR + 1e-9f));
+        const float instCorr = juce::jlimit(-1.0f, 1.0f, (outFinalL * outFinalR) / denom);
+        const float prevCorr = correlation.load(std::memory_order_relaxed);
+        correlation.store(prevCorr + corrAlpha * (instCorr - prevCorr), std::memory_order_relaxed);
     }
 }
 
