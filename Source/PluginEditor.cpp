@@ -101,6 +101,9 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
         l.setColour(juce::Label::backgroundColourId, juce::Colour(0xffb8b9b6));
         l.setColour(juce::Label::textColourId, juce::Colour(0xff161716));
         l.setColour(juce::Label::outlineColourId, juce::Colour(0xff3e3f3d));
+        l.setColour(juce::Label::backgroundWhenEditingColourId, juce::Colour(0xffe6e7e4));
+        l.setColour(juce::Label::textWhenEditingColourId, juce::Colour(0xff101110));
+        l.setColour(juce::Label::outlineWhenEditingColourId, juce::Colour(0xff1e4d78));
         addAndMakeVisible(l);
     };
 
@@ -108,6 +111,54 @@ S1StereoImagerAudioProcessorEditor::S1StereoImagerAudioProcessorEditor(S1StereoI
                        &bassReadout, &shuffleReadout, &freqReadout,
                        &meterLReadout, &meterRReadout })
         initReadout(*lbl);
+
+    auto bindEditable = [this](juce::Label& lbl, juce::Slider& slider, double scale)
+    {
+        lbl.setEditable(true, true, false);
+        lbl.onTextChange = [this, &lbl, &slider, scale]
+        {
+            const auto cleaned = lbl.getText().replaceCharacter(',', '.').trim();
+            juce::String numeric;
+            bool hasDigit = false;
+            bool hasDot = false;
+
+            for (int i = 0; i < cleaned.length(); ++i)
+            {
+                const auto ch = cleaned[i];
+                if (ch >= '0' && ch <= '9')
+                {
+                    numeric += ch;
+                    hasDigit = true;
+                }
+                else if ((ch == '-' || ch == '+') && numeric.isEmpty() && !hasDigit)
+                {
+                    numeric += ch;
+                }
+                else if (ch == '.' && !hasDot)
+                {
+                    numeric += ch;
+                    hasDot = true;
+                }
+                else if (hasDigit)
+                {
+                    break;
+                }
+            }
+
+            if (hasDigit)
+                slider.setValue(numeric.getDoubleValue() * scale, juce::sendNotificationSync);
+
+            updateReadouts();
+        };
+    };
+
+    bindEditable(gainReadout, gainSlider, 1.0);
+    bindEditable(widthReadout, widthSlider, 1.0);
+    bindEditable(asymReadout, asymSlider, 1.0 / 90.0);
+    bindEditable(rotReadout, rotSlider, 1.0);
+    bindEditable(bassReadout, bassSlider, 1.0);
+    bindEditable(shuffleReadout, shuffleSlider, 1.0);
+    bindEditable(freqReadout, freqSlider, 1.0);
 
     for (auto* btn : { &inputModeBtn, &meterModeBtn, &invLBtn, &swapBtn, &invRBtn })
     {
@@ -156,6 +207,12 @@ S1StereoImagerAudioProcessorEditor::~S1StereoImagerAudioProcessorEditor()
 
 void S1StereoImagerAudioProcessorEditor::updateReadouts()
 {
+    auto setIfNotEditing = [](juce::Label& lbl, const juce::String& text)
+    {
+        if (!lbl.isBeingEdited())
+            lbl.setText(text, juce::dontSendNotification);
+    };
+
     const float gDb = processor.parameters.getRawParameterValue("gain")->load();
     const float wVal = processor.parameters.getRawParameterValue("width")->load();
     const float aDeg = processor.parameters.getRawParameterValue("asymmetry")->load() * 90.0f;
@@ -164,13 +221,13 @@ void S1StereoImagerAudioProcessorEditor::updateReadouts()
     const float shVal = processor.parameters.getRawParameterValue("shuffle")->load();
     const float fHz = processor.parameters.getRawParameterValue("freq")->load();
 
-    gainReadout.setText((gDb > 0.05f ? "+" : "") + juce::String(gDb, 1), juce::dontSendNotification);
-    widthReadout.setText(juce::String(wVal, 2), juce::dontSendNotification);
-    asymReadout.setText(juce::String(juce::roundToInt(aDeg)), juce::dontSendNotification);
-    rotReadout.setText(juce::String(rDeg, 1), juce::dontSendNotification);
-    bassReadout.setText((bDb > 0.05f ? "+" : "") + juce::String(bDb, 1) + " dB", juce::dontSendNotification);
-    shuffleReadout.setText(juce::String(shVal, 2), juce::dontSendNotification);
-    freqReadout.setText(juce::String(juce::roundToInt(fHz)) + " Hz", juce::dontSendNotification);
+    setIfNotEditing(gainReadout, (gDb > 0.05f ? "+" : "") + juce::String(gDb, 1));
+    setIfNotEditing(widthReadout, juce::String(wVal, 2));
+    setIfNotEditing(asymReadout, juce::String(juce::roundToInt(aDeg)));
+    setIfNotEditing(rotReadout, juce::String(rDeg, 1));
+    setIfNotEditing(bassReadout, (bDb > 0.05f ? "+" : "") + juce::String(bDb, 1) + " dB");
+    setIfNotEditing(shuffleReadout, juce::String(shVal, 2));
+    setIfNotEditing(freqReadout, juce::String(juce::roundToInt(fHz)) + " Hz");
 
     const float mL = processor.meterLeftDb.load(std::memory_order_relaxed);
     const float mR = processor.meterRightDb.load(std::memory_order_relaxed);
@@ -409,6 +466,7 @@ void S1StereoImagerAudioProcessorEditor::resized()
     freqSlider.setBounds(470, 418, 210, 28);
     freqReadout.setBounds(608, 394, 68, 19);
 }
+
 
 
 
